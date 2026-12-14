@@ -368,6 +368,25 @@ function analyzePolicy(text,filename){
     }
   }
 
+
+  // Keep wrapped settlement values scoped to their own coverage row.
+  function settlementValue(label){
+    const marker=new RegExp(label,'i').exec(t);
+    if(!marker)return null;
+    let tail=t.slice(marker.index+marker[0].length);
+    const boundary=tail.search(/\b(?:Roof\s+Materials?\s+Loss\s+Settlement|Fence\s+Loss\s+Settlement|Equipment\s+Breakdown|Utility\s+Line|Personal\s+Property|Coverage\s+[A-F]\b|HOA\s+Loss\s+Payment)\b/i);
+    if(boundary>=0)tail=tail.slice(0,boundary);
+    return tail.slice(0,220).replace(/\s+/g,' ').trim();
+  }
+  const roofValue=settlementValue('Roof\\s+(?:Materials?\\s+)?Loss\\s+Settlement');
+  const fenceValue=settlementValue('Fence\\s+Loss\\s+Settlement');
+  const isReplacementCost=v=>v!=null&&!/\b(?:Not\s+included|Excluded|Actual\s+cash|ACV)\b/i.test(v)&&/\bReplacement\s+Cost\b/i.test(v.replace(/\bIncluded\b/gi,' ').replace(/\s+/g,' '));
+  const roofRcOk=isReplacementCost(roofValue),fenceRcOk=isReplacementCost(fenceValue);
+  if(!roofRcOk)errors.push('Roof Materials Loss Settlement must be Replacement Cost'+(roofValue?' (found: '+roofValue+')':''));
+  if(!fenceRcOk)errors.push('Fence Loss Settlement must be Replacement Cost'+(fenceValue?' (found: '+fenceValue+')':''));
+  const agencyOk=/\bVladislav\s+Cherchenko\b/i.test(t);
+  if(!agencyOk)errors.push('Agency name missing: Vladislav Cherchenko');
+
   // ── Equipment Breakdown Limit Check ($100,000) ──
   const ebMatch=t.match(/Equipment\s+Breakdown[\s\S]{0,80}?\$?([\d,]+)/i);
   const ebLimit=ebMatch?parseInt(ebMatch[1].replace(/,/g,''),10):null;
@@ -407,7 +426,7 @@ function analyzePolicy(text,filename){
   let propRcIncluded=false;
   if(propRcMatch){
     const rcStatus=propRcMatch[1].toLowerCase();
-    propRcIncluded=/included|yes/i.test(rcStatus);
+    propRcIncluded=/^(?:included|yes)$/i.test(rcStatus.trim());
     if(!propRcIncluded){
       errors.push('Personal Property Replacement Cost must be "Included" but is marked as ' + propRcMatch[1]);
     }
@@ -418,7 +437,7 @@ function analyzePolicy(text,filename){
   const status=errors.length>0?'fail':warnings.length>0?'warn':'pass';
   return{filename,name,proposalDate:proposalDateStr,effectiveDate:effectiveDateStr,
     endorsements:foundEndorsements,errors,warnings,status,
-    checks:{dateOk,dateDiff,ebLimit,ulLimit,hasSolidBrick,medPayLimit,medPayOk,propRcIncluded}};
+    checks:{agencyOk,roofRcOk,fenceRcOk,roofValue,fenceValue,dateOk,dateDiff,ebLimit,ulLimit,hasSolidBrick,medPayLimit,medPayOk,propRcIncluded}};
 }
 
 function parseDate(str){
@@ -499,6 +518,12 @@ function buildDetails(r){
       ${ck(c.dateOk,'Effective Date vs Proposal (7 days)',c.dateDiff!==null?`${c.dateDiff} days`:'')}
       ${r.proposalDate?`<div class="check-item"><span class="ci-label">Proposal: ${r.proposalDate}</span></div>`:''}
       ${r.effectiveDate?`<div class="check-item"><span class="ci-label">Effective: ${r.effectiveDate}</span></div>`:''}
+    </div>
+    <div class="detail-group">
+      <h4>Agency &amp; Settlement</h4>
+      ${ck(c.agencyOk,'Agency name','Vladislav Cherchenko')}
+      ${ck(c.roofRcOk,'Roof Materials Loss Settlement',c.roofRcOk?'Replacement Cost':(c.roofValue||'Not found'))}
+      ${ck(c.fenceRcOk,'Fence Loss Settlement',c.fenceRcOk?'Replacement Cost':(c.fenceValue||'Not found'))}
     </div>
     <div class="detail-group">
       <h4>Required Endorsements</h4>
